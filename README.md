@@ -55,15 +55,17 @@ sudo ./setup-vless-ws.sh
 
 The script automatically installs Xray-core, configures port 80, generates a UUID, and outputs a ready-to-import `vless://` URL.
 
+---
+
 ## Installation
 
-Run the following command to execute `setup.sh`:
+Run the setup script:
 
 ```bash
 bash <(curl -fsSL [https://raw.githubusercontent.com/poVvisal/vless-bypass-ISP/main/setup.sh](https://raw.githubusercontent.com/poVvisal/vless-bypass-ISP/main/setup.sh))
 ```
 
-If the script requires root privileges:
+If root privileges are required:
 
 ```bash
 sudo bash -c "$(curl -fsSL [https://raw.githubusercontent.com/poVvisal/vless-bypass-ISP/main/setup.sh](https://raw.githubusercontent.com/poVvisal/vless-bypass-ISP/main/setup.sh))"
