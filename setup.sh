@@ -44,18 +44,21 @@ if [[ -z "${CF_EDGE_IP:-}" ]]; then
 fi
 
 XRAY_CONFIG="/usr/local/etc/xray/config.json"
-STATE_DIR="/home/ubuntu/.vless-config"
+XRAY_SETTINGS="/usr/local/etc/xray/settings.env"
+STATE_DIR="${HOME}/.vless-config"
 mkdir -p "$STATE_DIR"
 
 # Save choices for future reference
-echo "CF_DOMAIN=$CF_DOMAIN" > "$STATE_DIR/settings.env"
-echo "CF_EDGE_IP=$CF_EDGE_IP" >> "$STATE_DIR/settings.env"
-echo "WS_PATH=$WS_PATH" >> "$STATE_DIR/settings.env"
+{
+  printf 'CF_DOMAIN=%q\n' "$CF_DOMAIN"
+  printf 'CF_EDGE_IP=%q\n' "$CF_EDGE_IP"
+  printf 'WS_PATH=%q\n' "$WS_PATH"
+} > "$STATE_DIR/settings.env"
 
 # ---------- 1. install prerequisites ----------------------------------------
 info "Installing prerequisites (requires sudo)..."
 sudo apt-get update -y -qq
-sudo apt-get install -y -qq curl ca-certificates uuid-runtime lsof jq >/dev/null
+sudo apt-get install -y -qq curl ca-certificates uuid-runtime lsof jq qrencode >/dev/null
 ok "Prerequisites installed."
 
 # ---------- 2. install Xray-core (idempotent) -------------------------------
@@ -121,6 +124,7 @@ sudo tee "$XRAY_CONFIG" > /dev/null <<EOF
 }
 EOF
 sudo chmod 644 "$XRAY_CONFIG"
+sudo install -m 644 "$STATE_DIR/settings.env" "$XRAY_SETTINGS"
 ok "Config written."
 
 # ---------- 6. validate config ----------------------------------------------
@@ -142,6 +146,28 @@ if ! systemctl is-active --quiet xray; then
   die "Xray failed to start."
 fi
 ok "Xray is running."
+
+# ---------- 7b. install vless-add-user helper --------------------------------
+ADD_USER_BIN="/usr/local/bin/vless-add-user"
+ADD_USER_URL="${ADD_USER_URL:-https://raw.githubusercontent.com/poVvisal/vless-bypass-ISP/main/add-user.sh}"
+SCRIPT_DIR=""
+if [[ -n "${BASH_SOURCE[0]:-}" ]]; then
+  SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd || true)"
+fi
+
+if [[ -n "$SCRIPT_DIR" && -f "$SCRIPT_DIR/add-user.sh" ]]; then
+  sudo install -m 755 "$SCRIPT_DIR/add-user.sh" "$ADD_USER_BIN"
+  ok "Installed helper command: $ADD_USER_BIN"
+else
+  TMP_ADD_USER="$(mktemp)"
+  if curl -fsSL "$ADD_USER_URL" -o "$TMP_ADD_USER"; then
+    sudo install -m 755 "$TMP_ADD_USER" "$ADD_USER_BIN"
+    ok "Installed helper command: $ADD_USER_BIN"
+  else
+    warn "Could not download add-user.sh from $ADD_USER_URL (skipping $ADD_USER_BIN install)."
+  fi
+  rm -f "$TMP_ADD_USER"
+fi
 
 # ---------- 8. summary ------------------------------------------------------
 PUBIP="$(curl -s --max-time 5 https://api.ipify.org || echo "YOUR_VPS_IP")"
@@ -171,10 +197,16 @@ echo
 echo " Import URL:"
 echo -e "${YELLOW}${VLESS_URL}${NC}"
 echo
+if command -v qrencode >/dev/null 2>&1; then
+  echo " QR Code:"
+  qrencode -t ANSIUTF8 "$VLESS_URL"
+  echo
+fi
 echo "------------------------- NEXT STEPS -------------------------"
 echo " 1. Make sure Cloudflare SSL is set to 'Flexible'."
 echo " 2. Make sure AWS Security Group allows TCP port 80."
-echo " 3. To add more users, see the README.md guide."
+echo " 3. To add more users, run: vless-add-user [label] (or see README.md)."
 echo
 echo " Config file saved to: ${XRAY_CONFIG}"
+echo " Settings saved to   : ${XRAY_SETTINGS}"
 echo "=============================================================="

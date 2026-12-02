@@ -103,33 +103,89 @@ Import the generated `vless://` URL directly into apps such as **v2rayNG**, **Ne
 
 Because this setup runs raw Xray-core without a web panel (such as Marzban), users are managed directly in `/usr/local/etc/xray/config.json` using `jq`.
 
-> **Tip:** If `jq` or `uuidgen` is not installed on your server, install both first:
+> **Tip:** If `jq`, `uuidgen`, or `qrencode` (optional, for QR codes) is not installed on your server, install them first:
 > ```bash
-> sudo apt update && sudo apt install -y jq uuid-runtime
+> sudo apt update && sudo apt install -y jq uuid-runtime qrencode
 > ```
 
 ### Add a new user
 
-Generate a new UUID, append it to the Xray configuration, and restart the service:
+#### Option 1: Using `vless-add-user` (Recommended)
+
+`setup.sh` installs the `vless-add-user` command to `/usr/local/bin/vless-add-user`. Run it with an optional label (stored as `email` in Xray config and appended to the link remark) to generate a new UUID, validate and reload Xray, and print the full `vless://` import link and QR code:
 
 ```bash
-# 1. Generate a new UUID
+# With a user label (remark becomes #AWS-VLESS-NoTLS-WS-alice)
+vless-add-user alice
+
+# Without a label (remark stays #AWS-VLESS-NoTLS-WS)
+vless-add-user
+
+# Optional: override the Cloudflare Edge IP for this link
+CF_EDGE_IP=172.64.151.167 vless-add-user alice
+```
+
+If you set up your server earlier and don't have `vless-add-user` installed yet, you can run the script directly from GitHub:
+
+```bash
+bash <(curl -fsSL https://raw.githubusercontent.com/poVvisal/vless-bypass-ISP/main/add-user.sh) alice
+```
+
+#### Option 2: Manual commands
+
+Generate a new UUID, append it to the Xray configuration, restart the service, and print the full `vless://` link:
+
+```bash
+# 1. Load saved settings (CF_DOMAIN, CF_EDGE_IP, WS_PATH)
+source /usr/local/etc/xray/settings.env 2>/dev/null || source ~/.vless-config/settings.env
+
+# 2. Generate a new UUID (optionally set USER_LABEL, e.g. "alice")
 NEW_UUID=$(uuidgen)
-echo "New UUID: $NEW_UUID"
+USER_LABEL=""
 
-# 2. Add the new UUID to the Xray config
-sudo jq --arg new_uuid "$NEW_UUID" '.inbounds[0].settings.clients += [{"id": $new_uuid, "flow": ""}]' /usr/local/etc/xray/config.json | sudo tee /usr/local/etc/xray/config.json.tmp > /dev/null && sudo mv /usr/local/etc/xray/config.json.tmp /usr/local/etc/xray/config.json
+# 3. Add the new UUID to the Xray config and validate before applying
+if [ -n "$USER_LABEL" ]; then
+  sudo jq --arg id "$NEW_UUID" --arg email "$USER_LABEL" \
+    '.inbounds[0].settings.clients += [{"id": $id, "flow": "", "email": $email}]' \
+    /usr/local/etc/xray/config.json | sudo tee /usr/local/etc/xray/config.json.tmp > /dev/null
+  REMARK="AWS-VLESS-NoTLS-WS-${USER_LABEL}"
+else
+  sudo jq --arg id "$NEW_UUID" \
+    '.inbounds[0].settings.clients += [{"id": $id, "flow": ""}]' \
+    /usr/local/etc/xray/config.json | sudo tee /usr/local/etc/xray/config.json.tmp > /dev/null
+  REMARK="AWS-VLESS-NoTLS-WS"
+fi
 
-# 3. Restart Xray to apply changes
-sudo systemctl restart xray
+sudo xray -test -config /usr/local/etc/xray/config.json.tmp && \
+  sudo mv /usr/local/etc/xray/config.json.tmp /usr/local/etc/xray/config.json && \
+  sudo systemctl restart xray
+
+# 4. Print the full vless:// import link (and QR code if qrencode is installed)
+ENCODED_PATH=$(printf '%s' "$WS_PATH" | jq -sRr @uri)
+ENCODED_REMARK=$(printf '%s' "$REMARK" | jq -sRr @uri)
+VLESS_URL="vless://${NEW_UUID}@${CF_EDGE_IP}:80?encryption=none&type=ws&host=${CF_DOMAIN}&path=${ENCODED_PATH}#${ENCODED_REMARK}"
+echo "New UUID  : $NEW_UUID"
+echo "Import URL: $VLESS_URL"
+command -v qrencode >/dev/null && qrencode -t ANSIUTF8 "$VLESS_URL" || true
 ```
 
 ### View current users
 
-List all active UUIDs currently authorized in Xray:
+List all active UUIDs (and labels, if set) currently authorized in Xray:
 
 ```bash
-sudo jq -r '.inbounds[0].settings.clients[].id' /usr/local/etc/xray/config.json
+sudo jq -r '.inbounds[0].settings.clients[] | if .email then "\(.email)\t\(.id)" else .id end' /usr/local/etc/xray/config.json
+```
+
+Print the full `vless://` import link for every active user:
+
+```bash
+source /usr/local/etc/xray/settings.env 2>/dev/null || source ~/.vless-config/settings.env
+sudo jq -r --arg ip "$CF_EDGE_IP" --arg host "$CF_DOMAIN" --arg ws_path "$WS_PATH" '
+  .inbounds[0].settings.clients[] |
+  (if .email then "AWS-VLESS-NoTLS-WS-\(.email)" else "AWS-VLESS-NoTLS-WS" end | @uri) as $remark |
+  "vless://\(.id)@\($ip):80?encryption=none&type=ws&host=\($host)&path=\($ws_path | @uri)#\($remark)"
+' /usr/local/etc/xray/config.json
 ```
 
 ### Remove a user
@@ -171,3 +227,21 @@ sudo lsof -i :80 -n -P
 # View live Xray logs
 sudo journalctl -u xray -f
 ```
+
+---
+
+## 🗑️ Uninstall
+
+To completely remove Xray-core, `/usr/local/etc/xray` (including `config.json` and `settings.env`), `/usr/local/bin/vless-add-user`, and `~/.vless-config`:
+
+```bash
+bash <(curl -fsSL https://raw.githubusercontent.com/poVvisal/vless-bypass-ISP/main/uninstall.sh)
+```
+
+Or if you cloned the repository locally:
+
+```bash
+bash uninstall.sh
+```
+
+Pass `--yes` (or `-y`) to skip the confirmation prompt. Shared system packages (`curl`, `jq`, `lsof`, `uuid-runtime`, `qrencode`) are kept installed.
