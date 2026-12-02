@@ -62,14 +62,23 @@ The script automatically installs Xray-core, configures port 80, generates a UUI
 Run the setup script:
 
 ```bash
-bash <(curl -fsSL [https://raw.githubusercontent.com/poVvisal/vless-bypass-ISP/main/setup.sh](https://raw.githubusercontent.com/poVvisal/vless-bypass-ISP/main/setup.sh))
+bash <(curl -fsSL https://raw.githubusercontent.com/poVvisal/vless-bypass-ISP/main/setup.sh)
 ```
 
 If root privileges are required:
 
 ```bash
-sudo bash -c "$(curl -fsSL [https://raw.githubusercontent.com/poVvisal/vless-bypass-ISP/main/setup.sh](https://raw.githubusercontent.com/poVvisal/vless-bypass-ISP/main/setup.sh))"
+sudo bash -c "$(curl -fsSL https://raw.githubusercontent.com/poVvisal/vless-bypass-ISP/main/setup.sh)"
 ```
+
+Or download and run with `sudo`:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/poVvisal/vless-bypass-ISP/main/setup.sh -o /tmp/vless-setup.sh
+sudo bash /tmp/vless-setup.sh
+```
+
+> Note: Do not wrap the URL in Markdown link syntax inside code blocks. Use plain URLs in commands.
 
 ---
 
